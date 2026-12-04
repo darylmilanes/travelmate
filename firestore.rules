@@ -22,6 +22,7 @@ service cloud.firestore {
   }
   match /{path=**}/members/{u} { allow list: if signed() && resource.data.uid == request.auth.uid; }
   match /travelmate_invitations/{c} {
+   allow list: if owner(resource.data.travelId);
    allow get: if resource.data.active == true && resource.data.expires > request.time || owner(resource.data.travelId);
    allow create: if owner(request.resource.data.travelId) && request.resource.data.keys().hasOnly(['travelId','name','active','expires']) && request.resource.data.active == true && request.resource.data.expires > request.time;
    allow update: if owner(resource.data.travelId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
