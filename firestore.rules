@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+  function signed() { return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password'; }
+  function owner(t) { return signed() && get(/databases/$(database)/documents/travelmate_travels/$(t)).data.owner == request.auth.uid; }
+  function member(t) { return signed() && exists(/databases/$(database)/documents/travelmate_travels/$(t)/members/$(request.auth.uid)); }
+  function invite(c) { return get(/databases/$(database)/documents/travelmate_invitations/$(c)).data; }
+  match /travelmate_users/{u} { allow read, create, update: if signed() && request.auth.uid == u; }
+  match /travelmate_travels/{t} {
+   allow get: if owner(t) || member(t);
+   allow list: if signed() && resource.data.owner == request.auth.uid;
+   allow create: if signed() && request.resource.data.owner == request.auth.uid;
+   allow update: if owner(t) && request.resource.data.owner == resource.data.owner;
+   match /members/{u} {
+    allow read: if owner(t) || member(t);
+    allow create: if signed() && u == request.auth.uid && request.resource.data.uid == u && request.resource.data.travelId == t && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
+   }
+   match /{kind}/{id} {
+    allow read: if kind in ['itinerary','contributions','expenses'] && (owner(t) || member(t));
+    allow create, update: if kind in ['itinerary','contributions','expenses'] && owner(t);
+   }
+  }
+  match /{path=**}/members/{u} { allow list: if signed() && resource.data.uid == request.auth.uid; }
+  match /travelmate_invitations/{c} {
+   allow get: if resource.data.active == true && resource.data.expires > request.time || owner(resource.data.travelId);
+   allow create: if owner(request.resource.data.travelId) && request.resource.data.keys().hasOnly(['travelId','name','active','expires']) && request.resource.data.active == true && request.resource.data.expires > request.time;
+   allow update: if owner(resource.data.travelId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
+  }
+ }
+}
