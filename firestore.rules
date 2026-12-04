@@ -12,12 +12,13 @@ service cloud.firestore {
    allow create: if signed() && request.resource.data.owner == request.auth.uid;
    allow update: if owner(t) && request.resource.data.owner == resource.data.owner;
    match /members/{u} {
+    allow delete: if owner(t);
     allow read: if owner(t) || member(t);
     allow create: if signed() && u == request.auth.uid && request.resource.data.uid == u && request.resource.data.travelId == t && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
    }
    match /{kind}/{id} {
-    allow read: if kind in ['itinerary','contributions','expenses'] && (owner(t) || member(t));
-    allow create, update: if kind in ['itinerary','contributions','expenses'] && owner(t);
+    allow read: if kind in ['itinerary','contributions','expenses','companions'] && (owner(t) || member(t));
+    allow create, update: if kind in ['itinerary','contributions','expenses','companions'] && owner(t);
    }
   }
   match /{path=**}/members/{u} { allow list: if signed() && resource.data.uid == request.auth.uid; }
