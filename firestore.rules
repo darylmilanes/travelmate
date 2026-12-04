@@ -4,6 +4,8 @@ service cloud.firestore {
   function signed() { return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password'; }
   function owner(t) { return signed() && get(/databases/$(database)/documents/travelmate_travels/$(t)).data.owner == request.auth.uid; }
   function member(t) { return signed() && exists(/databases/$(database)/documents/travelmate_travels/$(t)/members/$(request.auth.uid)) && !exists(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(request.auth.uid)); }
+  function editor(t) { return owner(t) || (member(t) && get(/databases/$(database)/documents/travelmate_travels/$(t)/members/$(request.auth.uid)).data.get('role','view') == 'edit'); }
+  function active(t) { return get(/databases/$(database)/documents/travelmate_travels/$(t)).data.archived == false; }
   function invite(c) { return get(/databases/$(database)/documents/travelmate_invitations/$(c)).data; }
   function validEntry(k) {
    let d = request.resource.data;
@@ -23,13 +25,18 @@ service cloud.firestore {
     allow create: if owner(t) && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == u;
    }
    match /members/{u} {
+    allow update: if owner(t) && active(t) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role']) && request.resource.data.role in ['view','edit'];
     allow delete: if owner(t) && existsAfter(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(u));
     allow read: if owner(t) || member(t);
-    allow create: if signed() && u == request.auth.uid && request.resource.data.keys().hasOnly(['uid','travelId','code','name']) && request.resource.data.name is string && request.resource.data.name.size() <= 200 && request.resource.data.uid == u && request.resource.data.travelId == t && !exists(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(u)) && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
+    allow create: if signed() && u == request.auth.uid && request.resource.data.keys().hasOnly(['uid','travelId','code','name','email','role']) && request.resource.data.email == request.auth.token.email && request.resource.data.role == 'view' && request.resource.data.name is string && request.resource.data.name.size() <= 200 && request.resource.data.uid == u && request.resource.data.travelId == t && !exists(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(u)) && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
+   }
+   match /budgets/{id} {
+    allow read: if owner(t) || member(t);
+    allow create, update: if editor(t) && active(t) && request.resource.data.keys().hasOnly(['name','amount','void']) && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 200 && request.resource.data.amount is int && request.resource.data.amount > 0 && request.resource.data.amount <= 1000000000000 && request.resource.data.void is bool;
    }
    match /{kind}/{id} {
     allow read: if kind in ['itinerary','contributions','expenses','companions'] && (owner(t) || member(t));
-    allow create, update: if kind in ['itinerary','contributions','expenses','companions'] && owner(t) && validEntry(kind);
+    allow create, update: if kind in ['itinerary','contributions','expenses'] && editor(t) && active(t) && validEntry(kind);
    }
   }
   match /{path=**}/members/{u} { allow list: if signed() && resource.data.uid == request.auth.uid; }
