@@ -5,20 +5,31 @@ service cloud.firestore {
   function owner(t) { return signed() && get(/databases/$(database)/documents/travelmate_travels/$(t)).data.owner == request.auth.uid; }
   function member(t) { return signed() && exists(/databases/$(database)/documents/travelmate_travels/$(t)/members/$(request.auth.uid)); }
   function invite(c) { return get(/databases/$(database)/documents/travelmate_invitations/$(c)).data; }
+  function validEntry(k) {
+   let d = request.resource.data;
+   return d.name is string && d.name.size() > 0 && d.name.size() <= 200
+    && (k == 'companions' || (d.date is string && d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && d.void is bool))
+    && (!(k in ['contributions','expenses']) || (d.amount is int && d.amount > 0 && d.amount <= 1000000000000))
+    && (k != 'itinerary' || (d.time is string && d.time.matches('([01][0-9]|2[0-3]):[0-5][0-9]')));
+  }
   match /travelmate_users/{u} { allow read, create, update: if signed() && request.auth.uid == u; }
   match /travelmate_travels/{t} {
    allow get: if owner(t) || member(t);
    allow list: if signed() && resource.data.owner == request.auth.uid;
    allow create: if signed() && request.resource.data.owner == request.auth.uid;
    allow update: if owner(t) && request.resource.data.owner == resource.data.owner;
+   match /blocked/{u} {
+    allow read, delete: if owner(t);
+    allow create: if owner(t) && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == u;
+   }
    match /members/{u} {
     allow delete: if owner(t);
     allow read: if owner(t) || member(t);
-    allow create: if signed() && u == request.auth.uid && request.resource.data.uid == u && request.resource.data.travelId == t && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
+    allow create: if signed() && u == request.auth.uid && request.resource.data.uid == u && request.resource.data.travelId == t && !exists(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(u)) && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
    }
    match /{kind}/{id} {
     allow read: if kind in ['itinerary','contributions','expenses','companions'] && (owner(t) || member(t));
-    allow create, update: if kind in ['itinerary','contributions','expenses','companions'] && owner(t);
+    allow create, update: if kind in ['itinerary','contributions','expenses','companions'] && owner(t) && validEntry(kind);
    }
   }
   match /{path=**}/members/{u} { allow list: if signed() && resource.data.uid == request.auth.uid; }
