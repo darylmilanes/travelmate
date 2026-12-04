@@ -20,6 +20,14 @@ service cloud.firestore {
    allow list: if signed() && resource.data.owner == request.auth.uid;
    allow create: if signed() && request.resource.data.owner == request.auth.uid;
    allow update: if owner(t) && request.resource.data.owner == resource.data.owner;
+   match /activity/{id} {
+    allow read: if owner(t) || member(t);
+    allow create: if signed() && (owner(t) || member(t) || getAfter(/databases/$(database)/documents/travelmate_travels/$(t)).data.owner == request.auth.uid || existsAfter(/databases/$(database)/documents/travelmate_travels/$(t)/members/$(request.auth.uid)))
+      && request.resource.data.keys().hasOnly(['actorUid','actorEmail','actorName','timestamp','kind','action','recordId','before','after'])
+      && request.resource.data.actorUid == request.auth.uid
+      && request.resource.data.actorEmail == request.auth.token.email
+      && request.resource.data.timestamp == request.time;
+   }
    match /blocked/{u} {
     allow read, delete: if owner(t);
     allow create: if owner(t) && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == u;
