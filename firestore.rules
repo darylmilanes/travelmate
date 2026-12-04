@@ -3,7 +3,7 @@ service cloud.firestore {
  match /databases/{database}/documents {
   function signed() { return request.auth != null && request.auth.token.firebase.sign_in_provider == 'password'; }
   function owner(t) { return signed() && get(/databases/$(database)/documents/travelmate_travels/$(t)).data.owner == request.auth.uid; }
-  function member(t) { return signed() && exists(/databases/$(database)/documents/travelmate_travels/$(t)/members/$(request.auth.uid)); }
+  function member(t) { return signed() && exists(/databases/$(database)/documents/travelmate_travels/$(t)/members/$(request.auth.uid)) && !exists(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(request.auth.uid)); }
   function invite(c) { return get(/databases/$(database)/documents/travelmate_invitations/$(c)).data; }
   function validEntry(k) {
    let d = request.resource.data;
@@ -23,9 +23,9 @@ service cloud.firestore {
     allow create: if owner(t) && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == u;
    }
    match /members/{u} {
-    allow delete: if owner(t);
+    allow delete: if owner(t) && existsAfter(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(u));
     allow read: if owner(t) || member(t);
-    allow create: if signed() && u == request.auth.uid && request.resource.data.uid == u && request.resource.data.travelId == t && !exists(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(u)) && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
+    allow create: if signed() && u == request.auth.uid && request.resource.data.keys().hasOnly(['uid','travelId','code','name']) && request.resource.data.name is string && request.resource.data.name.size() <= 200 && request.resource.data.uid == u && request.resource.data.travelId == t && !exists(/databases/$(database)/documents/travelmate_travels/$(t)/blocked/$(u)) && (owner(t) || (invite(request.resource.data.code).travelId == t && invite(request.resource.data.code).active == true && invite(request.resource.data.code).expires > request.time));
    }
    match /{kind}/{id} {
     allow read: if kind in ['itinerary','contributions','expenses','companions'] && (owner(t) || member(t));
@@ -36,8 +36,8 @@ service cloud.firestore {
   match /travelmate_invitations/{c} {
    allow list: if owner(resource.data.travelId);
    allow get: if resource.data.active == true && resource.data.expires > request.time || owner(resource.data.travelId);
-   allow create: if owner(request.resource.data.travelId) && request.resource.data.keys().hasOnly(['travelId','name','active','expires']) && request.resource.data.active == true && request.resource.data.expires > request.time;
-   allow update: if owner(resource.data.travelId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']);
+   allow create: if c.matches('[a-f0-9]{32}') && owner(request.resource.data.travelId) && request.resource.data.name is string && request.resource.data.name.size() <= 200 && request.resource.data.expires is timestamp && request.resource.data.keys().hasOnly(['travelId','name','active','expires']) && request.resource.data.active == true && request.resource.data.expires > request.time;
+   allow update: if owner(resource.data.travelId) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active']) && request.resource.data.active == false;
   }
  }
 }
