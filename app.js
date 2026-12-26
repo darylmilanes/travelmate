@@ -3,7 +3,7 @@ import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmai
 import {getFirestore,collection,collectionGroup,doc,getDoc as readDoc,getDocs as readDocs,setDoc as putDoc,addDoc as insertDoc,updateDoc as patchDoc,deleteDoc,writeBatch,query,where,serverTimestamp,Timestamp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 import {holiday} from "./holidays.js";
 import {drawQR} from "./qr.js";
-const VERSION='1.3.4';
+const VERSION='1.3.5';
 document.querySelector('#app-version').textContent='v'+VERSION;
 const app=initializeApp({apiKey:'AIzaSyDPxLUXCkG8q_lNhKa2-PtrLDax4M8sylk',authDomain:'darymilanes.firebaseapp.com',projectId:'darymilanes',storageBucket:'darymilanes.firebasestorage.app',messagingSenderId:'84079496673',appId:'1:84079496673:web:a3b7148e64b5f99f1256a0'});
 const auth=getAuth(app),db=getFirestore(app),main=document.querySelector('#main'),logout=document.querySelector('#logout');let user, timer;let currentName='';let calendarTrips=[];
@@ -70,12 +70,8 @@ function attachOptions(i,panel){
  const dialog=i.closest('dialog');
  i.setAttribute('aria-expanded','false');
  function close(){panel.hidden=true;i.setAttribute('aria-expanded','false')}
- function toggle(){
-   if(i.disabled)return;
-   if(!panel.hidden)return close();
-   panel.hidden=false;
-   i.setAttribute('aria-expanded','true');
-   if(!dialog)return;
+ function position(){
+   if(!dialog||panel.hidden)return;
    const box=i.getBoundingClientRect(),bounds=dialog.getBoundingClientRect();
    const below=bounds.bottom-box.bottom-8,above=box.top-bounds.top-8;
    const up=below<Math.min(230,panel.scrollHeight+2)&&above>below;
@@ -84,16 +80,47 @@ function attachOptions(i,panel){
      top:up?'auto':box.bottom+3+'px',bottom:up?innerHeight-box.top+3+'px':'auto',
      boxShadow:'0 6px 22px #10233d30',overscrollBehavior:'contain'});
  }
+ function toggle(){
+   if(i.disabled)return;
+   if(!panel.hidden)return close();
+   if(dialog)panel.style.position='fixed';
+   panel.hidden=false;
+   i.setAttribute('aria-expanded','true');
+   position();
+ }
  i.onclick=toggle;
  i.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();toggle()}};
  panel.addEventListener('click',e=>{if(e.target.closest('button'))close()});
  if(dialog){
    const controller=new AbortController(),opts={signal:controller.signal};
    dialog.addEventListener('pointerdown',e=>{if(!panel.contains(e.target)&&e.target!==i)close()},opts);
-   dialog.addEventListener('focusin',e=>{if(!panel.contains(e.target)&&e.target!==i)close()},opts);
+   dialog.addEventListener('keydown',e=>{
+     if(e.key==='Tab'&&!panel.hidden)queueMicrotask(()=>{
+       if(!panel.contains(document.activeElement)&&document.activeElement!==i)close()
+     })
+   },opts);
+   // A touch can finish before Safari dispatches a synthetic click.
+   // Commit taps once, leaving scroll gestures and keyboard clicks alone.
+   let tap;
+   panel.addEventListener('touchstart',e=>{
+     const t=e.touches[0],option=e.target.closest('button');
+     tap=e.touches.length===1&&option?{option,x:t.clientX,y:t.clientY,scroll:panel.scrollTop}:null
+   },{passive:true});
+   panel.addEventListener('touchmove',e=>{
+     const t=e.touches[0];
+     if(tap&&(e.touches.length!==1||Math.hypot(t.clientX-tap.x,t.clientY-tap.y)>10))tap=null
+   },{passive:true});
+   panel.addEventListener('touchcancel',()=>{tap=null});
+   panel.addEventListener('touchend',e=>{
+     const start=tap,t=e.changedTouches[0];tap=null;
+     if(!start||!e.cancelable||panel.hidden||panel.scrollTop!==start.scroll||
+        Math.hypot(t.clientX-start.x,t.clientY-start.y)>10)return;
+     e.preventDefault();
+     start.option.click()
+   },{passive:false});
    dialog.addEventListener('cancel',e=>{if(!panel.hidden){e.preventDefault();close()}},opts);
-   dialog.addEventListener('scroll',close,opts);
-   window.addEventListener('resize',close,opts);
+   dialog.addEventListener('scroll',position,opts);
+   window.addEventListener('resize',position,opts);
    dialog.addEventListener('close',()=>controller.abort(),{once:true});
  }
  return i
@@ -202,20 +229,20 @@ if(!records.length)el('small','No entries yet.',p);for(const x of records){
    header.style.cssText='cursor:pointer;padding:12px 4px;font-weight:600;font-size:14px';
  }
  const a=el('article','',group);nodes.set(x,a);a.className='compact-entry';const left=el('div','',a);el('strong',con?(f.people.find(y=>y.id===r.personId)?.name||safeName(r.name)):r.isRefund?'Refund':(f.allPlans.find(y=>y.id===r.categoryId)?.name||r.category||r.name),left);el('small',(con?fmt(r.date):(r.isRefund?'Refund to ':'Paid by ')+(r.sourceId==='pool'?'Pool':f.people.find(y=>y.id===r.sourceId)?.name||safeName(r.payer||r.funding||'Unassigned'))),left);if(r.type&&r.type!=='payment')el('small','Historical '+r.type,left);if(r.notes)el('small',r.notes,left);const value=el('strong',moneyText(con?(r.type==='refund'?-r.amount:r.amount):expenseAmount(r),t.currency),a);if(!con&&r.isRefund)value.classList.add('positive');if(con)tone(value,r.type==='refund'?-r.amount:r.type==='target'?0:r.amount);if(edit){a.classList.add('click-card');a.tabIndex=0;a.setAttribute('role','button');a.setAttribute('aria-label','Edit '+(r.isRefund?'Refund':r.name));el('span','›',a).className='entry-chevron';a.onclick=run(()=>financialForm(id,t,tab,f,x));a.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();a.click()}}}}if(edit)floatingAdd(p,()=>financialForm(id,t,tab,f),'Add '+(con?'contribution':'expense'))}
-function financialForm(id,t,tab,f,x){const con=tab==='Contributions',r=x?.data()||{},d=modal(x?'Edit '+(con?'contribution':'expense'):'Add '+(con?'contribution':'expense')),kind=con||r.funding==='Reimbursement'?null:choice(d,'Transaction',['Expense','Refund'],r.isRefund?'Refund':'Expense'),opts=con?f.people:[{id:'pool',label:'Pool',name:'Pool'},...f.people],old=con?r.personId:r.sourceId||(r.funding==='Group funds'?'pool':null),person=keyChoice(d,con?'Traveler':'Payment Source',[{id:'',label:'Select…'},...opts],opts.some(y=>y.id===old)?old:(x?'':opts[0].id)),cats=[...f.plans.map(y=>({id:y.id,label:y.name})),{id:'Other',label:'Other'}];if(!con&&x&&!r.isRefund&&r.categoryId&&!cats.some(y=>y.id===r.categoryId))cats.push({id:r.categoryId,label:f.allPlans.find(y=>y.id===r.categoryId)?.name||r.category||'Historical category'});const cat=con?null:keyChoice(d,'Category',cats,r.isRefund?cats[0].id:r.categoryId||cats.find(y=>y.label===r.category)?.id||(x?'Other':cats[0].id)),day=date(d,'Date'),amount=field(d,'Amount','text',r.amount?String(r.amount/100):''),notes=field(d,'Notes (optional)','text',r.notes||'');amount.inputMode='decimal';day.value=r.date||today();
+function financialForm(id,t,tab,f,x){const con=tab==='Contributions',r=x?.data()||{},d=modal(x?'Edit '+(con?'contribution':'expense'):'Add '+(con?'contribution':'expense')),kind=con||r.funding==='Reimbursement'?null:choice(d,'Transaction',['Expense','Refund'],r.isRefund?'Refund':'Expense'),opts=con?f.people:[{id:'pool',label:'Pool',name:'Pool'},...f.people],old=con?r.personId:r.sourceId||(r.funding==='Group funds'?'pool':null),person=keyChoice(d,con?'Traveler':'Payment Source',[{id:'',label:'Select…'},...opts],opts.some(y=>y.id===old)?old:(x?'':opts[0].id)),cats=[...f.plans.map(y=>({id:y.id,label:y.name})),{id:'Other',label:'Other'}];if(!con&&x&&!r.isRefund&&r.categoryId&&!cats.some(y=>y.id===r.categoryId))cats.push({id:r.categoryId,label:f.allPlans.find(y=>y.id===r.categoryId)?.name||r.category||'Historical category'});const cat=con?null:keyChoice(d,'Category',[{id:'',label:'Select category…'},...cats],r.isRefund?'':r.categoryId||cats.find(y=>y.label===r.category)?.id||(x?'Other':'')),day=date(d,'Date'),amount=field(d,'Amount','text',r.amount?String(r.amount/100):''),notes=field(d,'Notes (optional)','text',r.notes||'');amount.inputMode='decimal';day.value=r.date||today();
 if(kind){
  const hint=el('small','Enter the total refund. It reduces everyone’s share equally. Choose who received the money.',d);
  kind.onchange=()=>{
    const refund=kind.value==='Refund';
    cat.disabled=refund;
-   cat.value=refund?'Refund':cats.find(y=>y.id===cat.key)?.label||'Other';
+   cat.value=refund?'Refund':cats.find(y=>y.id===cat.key)?.label||'Select category…';
    cat.style.backgroundImage=refund?'none':'';
    person.parentNode.firstChild.textContent=refund?'Received by':'Payment Source';
    hint.hidden=!refund;
  };
  kind.onchange();
 }
-const historical=x&&((con&&['refund','target'].includes(r.type))||(!con&&r.funding==='Reimbursement'));if(historical)el('p','Historical record: retained unchanged. Delete only if incorrect.',d);const footer=el('div','',d);footer.className='action-row modal-footer';if(x){const del=button(footer,'Delete',()=>confirmAction('Delete this entry? Balances will be recalculated.',async()=>{await updateDoc(x.ref,{void:true});d.close();await detail(id,tab)}));del.className='secondary delete-plan'}button(footer,'Cancel',()=>d.close()).className='secondary';if(!historical)button(footer,'Save',async()=>{const who=opts.find(y=>y.id===person.key),category=con?null:kind.value==='Refund'?{id:'Refund',label:'Refund'}:cats.find(y=>y.id===cat.key);if(!who||!day.value||(!con&&!category))throw Error('Complete required fields');const data={name:con?who.name:(kind.value==='Refund'||r.isRefund?category.label:r.name||category.label),date:day.value,amount:parseAmount(amount.value),notes:notes.value.trim(),void:false};if(con)Object.assign(data,{personId:who.id,type:'payment',...(!x?{createdAt:serverTimestamp()}:{})});else Object.assign(data,{isRefund:kind.value==='Refund',...(!x?{createdAt:serverTimestamp()}:{}),sourceId:who.id,payer:who.name,funding:who.id==='pool'?'Group funds':'Personal funds',categoryId:category.id,category:category.label});if(x)await updateDoc(x.ref,data);else await addDoc(sub(id,tab.toLowerCase()),data);d.close();await detail(id,tab)})}
+const historical=x&&((con&&['refund','target'].includes(r.type))||(!con&&r.funding==='Reimbursement'));if(historical)el('p','Historical record: retained unchanged. Delete only if incorrect.',d);const footer=el('div','',d);footer.className='action-row modal-footer';if(x){const del=button(footer,'Delete',()=>confirmAction('Delete this entry? Balances will be recalculated.',async()=>{await updateDoc(x.ref,{void:true});d.close();await detail(id,tab)}));del.className='secondary delete-plan'}button(footer,'Cancel',()=>d.close()).className='secondary';if(!historical)button(footer,'Save',async()=>{const who=opts.find(y=>y.id===person.key),category=con?null:kind.value==='Refund'?{id:'Refund',label:'Refund'}:cats.find(y=>y.id===cat.key);if(!con&&!category)throw Error('Select an expense category');if(!who||!day.value)throw Error('Complete required fields');const data={name:con?who.name:(kind.value==='Refund'||r.isRefund||(r.name===r.category&&r.categoryId!==category.id)?category.label:r.name||category.label),date:day.value,amount:parseAmount(amount.value),notes:notes.value.trim(),void:false};if(con)Object.assign(data,{personId:who.id,type:'payment',...(!x?{createdAt:serverTimestamp()}:{})});else Object.assign(data,{isRefund:kind.value==='Refund',...(!x?{createdAt:serverTimestamp()}:{}),sourceId:who.id,payer:who.name,funding:who.id==='pool'?'Group funds':'Personal funds',categoryId:category.id,category:category.label});if(x)await updateDoc(x.ref,data);else await addDoc(sub(id,tab.toLowerCase()),data);d.close();await detail(id,tab)})}
 
 function clickCard(a,id){a.classList.add('click-card');a.tabIndex=0;a.setAttribute('role','button');a.onclick=run(()=>detail(id));a.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();a.click()}}}
 function floatingAdd(p,fn=()=>createTravel(),label='Create travel'){const b=button(p,'+',fn);b.className='fab';b.setAttribute('aria-label',label)}
